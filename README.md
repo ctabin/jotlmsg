@@ -124,6 +124,22 @@ message.addAttachment(inlineAttachment);
 **Note:** The inlined attachements are not shown as "real" attachment in Outlook. It's an alternative to external URLs that
 might be prevented to be loaded by the mail client of the final recipient.
 
+### Sending from a shared Exchange mailbox
+
+When a generated (unsent) message must be sent from a shared Exchange mailbox, a plain SMTP `From` address is
+not enough: Outlook submits the message with the address unresolved and Exchange rejects it with
+`MapiExceptionSendAsDenied`, even if the user has the SendAs permission. By setting the `legacyExchangeDN` of the
+mailbox, the message references the mailbox in the Exchange address book and can be sent directly.
+
+```java
+OutlookMessage message = new OutlookMessage();
+message.setFrom("shared@jotlmsg.com");
+message.setFromName("Shared Mailbox");
+message.setFromExchangeDN("/o=Org/ou=Exchange Administrative Group (FYDIBOHF23SPDLT)/cn=Recipients/cn=shared");
+```
+
+The `legacyExchangeDN` can be obtained with `Get-Mailbox shared@jotlmsg.com | fl LegacyExchangeDN`.
+
 ## Limitations
 
 The current implementation allows to create simple msg files with many recipients (up to 2048) and attachments (up to 2048). 

@@ -38,6 +38,7 @@ import ch.astorm.jotlmsg.OutlookMessageAttachment.InputStreamCreator;
 import ch.astorm.jotlmsg.OutlookMessageAttachment.MemoryInputStreamCreator;
 import ch.astorm.jotlmsg.OutlookMessageRecipient.Type;
 import ch.astorm.jotlmsg.io.UncompressedRtfOutputStream;
+import ch.astorm.jotlmsg.io.AddressBookEntryIDStructure;
 import ch.astorm.jotlmsg.io.FlatEntryListStructure;
 import ch.astorm.jotlmsg.io.MessagePropertiesChunk;
 import ch.astorm.jotlmsg.io.OneOffEntryIDStructure;
@@ -122,6 +123,8 @@ public class OutlookMessage {
     private String plainTextBody;
     private String htmlBody;
     private String from;
+    private String fromName;
+    private String fromExchangeDN;
     private List<String> replyTo;
     private Date sentDate;
     
@@ -197,6 +200,29 @@ public class OutlookMessage {
      */
     public String getFrom() { return from; }
     public void setFrom(String from) { this.from = from; }
+
+    /**
+     * Defines the display name of the {@code From} address (for instance the name
+     * of a shared mailbox). This value may be null.
+     * <p>This value is only used in combination with {@link #getFromExchangeDN()}.</p>
+     */
+    public String getFromName() { return fromName; }
+    public void setFromName(String fromName) { this.fromName = fromName; }
+
+    /**
+     * Defines the X500 distinguished name ({@code legacyExchangeDN}) of the Exchange
+     * mailbox the message is sent from, for instance
+     * {@code /o=Org/ou=Exchange Administrative Group (FYDIBOHF23SPDLT)/cn=Recipients/cn=shared}.
+     * This value may be null.
+     * <p>If set, the {@code .msg} file will contain the {@code PR_SENT_REPRESENTING_*} properties
+     * with an Exchange Address Book EntryID referencing this mailbox, instead of the
+     * {@code PR_SENDER_*} properties. This allows Outlook to send the message as/on behalf of
+     * a shared mailbox (Exchange checks the SendAs/SendOnBehalf permission against the resolved
+     * mailbox). The SMTP address is taken from {@link #getFrom()}.</p>
+     * <p>The value can be obtained with {@code Get-Mailbox <mailbox> | fl LegacyExchangeDN}.</p>
+     */
+    public String getFromExchangeDN() { return fromExchangeDN; }
+    public void setFromExchangeDN(String fromExchangeDN) { this.fromExchangeDN = fromExchangeDN; }
 
     /**
      * Defines the addresses use when the user hits the 'reply' button.
@@ -419,7 +445,7 @@ public class OutlookMessage {
         if(subject!=null) { message.setSubject(subject); }
         
         String from = extractEmail(getFrom());
-        if(from!=null) { message.setFrom(new InternetAddress(from)); }
+        if(from!=null) { message.setFrom(fromName!=null ? new InternetAddress(from, fromName, StandardCharsets.UTF_8.name()) : new InternetAddress(from)); }
         
         List<String> replyTo = getReplyTo();
         if(replyTo!=null) {
@@ -614,7 +640,17 @@ public class OutlookMessage {
             topLevelChunk.setProperty(new PropertyValue(MAPIProperty.BODY_HTML, FLAG_READABLE | FLAG_WRITEABLE, htmlBody.getBytes(StandardCharsets.UTF_8), Types.BINARY));
             topLevelChunk.setProperty(createLongPropertyValue(MAPIProperty.INTERNET_CPID, CodePageUtil.CP_UTF8));
         }
-        if(from!=null) {
+        if(fromExchangeDN!=null) {
+            //sent representing with a resolved Exchange mailbox (Address Book EntryID), see [MS-OXOMSG] 2.2.1.52ff
+            String representingName = fromName!=null ? fromName : from!=null ? from : fromExchangeDN;
+            topLevelChunk.setProperty(new PropertyValue(MAPIProperty.SENT_REPRESENTING_NAME, FLAG_READABLE | FLAG_WRITEABLE, StringUtil.getToUnicodeLE(representingName)));
+            topLevelChunk.setProperty(new PropertyValue(MAPIProperty.SENT_REPRESENTING_ENTRY_ID, FLAG_READABLE | FLAG_WRITEABLE, new AddressBookEntryIDStructure(fromExchangeDN).getEntryID(), Types.BINARY));
+            String fromEmail = from!=null ? extractEmail(from) : null;
+            if(fromEmail!=null) {
+                topLevelChunk.setProperty(new PropertyValue(MAPIProperty.SENT_REPRESENTING_ADDRTYPE, FLAG_READABLE | FLAG_WRITEABLE, StringUtil.getToUnicodeLE("SMTP")));
+                topLevelChunk.setProperty(new PropertyValue(MAPIProperty.SENT_REPRESENTING_EMAIL_ADDRESS, FLAG_READABLE | FLAG_WRITEABLE, StringUtil.getToUnicodeLE(fromEmail)));
+            }
+        } else if(from!=null) {
             topLevelChunk.setProperty(new PropertyValue(MAPIProperty.SENDER_EMAIL_ADDRESS, FLAG_READABLE | FLAG_WRITEABLE, StringUtil.getToUnicodeLE(from))); 
             topLevelChunk.setProperty(new PropertyValue(MAPIProperty.SENDER_NAME, FLAG_READABLE | FLAG_WRITEABLE, StringUtil.getToUnicodeLE(from))); 
         }
@@ -760,6 +796,7 @@ public class OutlookMessage {
     private void parseMAPIMessage(MAPIMessage mapiMessage) {
         silent(() -> parseHeaders(mapiMessage));
         silent(() -> parseFrom(mapiMessage));
+        silent(() -> parseSentRepresenting(mapiMessage));
         silent(() -> parseReplyTo(mapiMessage));
         silent(() -> parseSubject(mapiMessage));
         silent(() -> parseTextBody(mapiMessage));
@@ -781,6 +818,36 @@ public class OutlookMessage {
         if(from!=null && from.isEmpty()) { this.from = null; }
     }
     
+    /**
+     * Parses the {@code PR_SENT_REPRESENTING_*} properties from the {@code mapiMessage}.
+     * If they reference an Exchange mailbox by an Address Book EntryID, the {@code fromName}
+     * and {@code fromExchangeDN} fields are set (and {@code from} if not already set).
+     *
+     * @param mapiMessage The message to parse.
+     */
+    protected void parseSentRepresenting(MAPIMessage mapiMessage) {
+        Map<MAPIProperty, List<Chunk>> chunks = mapiMessage.getMainChunks().getAll();
+        byte[] entryID = null;
+        for(Chunk chunk : chunks.getOrDefault(MAPIProperty.SENT_REPRESENTING_ENTRY_ID, List.of())) {
+            if(chunk instanceof ByteChunk) { entryID = ((ByteChunk)chunk).getValue(); }
+        }
+        if(!AddressBookEntryIDStructure.isAddressBookEntryID(entryID)) { return; }
+
+        this.fromExchangeDN = AddressBookEntryIDStructure.parse(entryID).getX500DN();
+        this.fromName = getStringChunk(chunks, MAPIProperty.SENT_REPRESENTING_NAME);
+        if(this.from==null) { this.from = getStringChunk(chunks, MAPIProperty.SENT_REPRESENTING_EMAIL_ADDRESS); }
+    }
+
+    private static String getStringChunk(Map<MAPIProperty, List<Chunk>> chunks, MAPIProperty property) {
+        for(Chunk chunk : chunks.getOrDefault(property, List.of())) {
+            if(chunk instanceof StringChunk) {
+                String value = ((StringChunk)chunk).getValue();
+                if(value!=null && !value.trim().isEmpty()) { return value.trim(); }
+            }
+        }
+        return null;
+    }
+
     /**
      * Parses the Reply-To field from the {@code mapiMessage}.
      * The parsing will continue, even if a chunk is not found.

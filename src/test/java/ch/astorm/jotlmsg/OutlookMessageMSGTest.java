@@ -244,4 +244,23 @@ public class OutlookMessageMSGTest {
         
         testMessage(message);
     }
+
+    @Test
+    public void testMessageFromExchangeMailbox() throws Exception {
+        String dn = "/o=Org/ou=Exchange Administrative Group (FYDIBOHF23SPDLT)/cn=Recipients/cn=shared";
+        OutlookMessage message = new OutlookMessage();
+        message.setSubject("Sent from shared mailbox");
+        message.setFrom("shared@jotlmsg.com");
+        message.setFromName("Shared Mailbox");
+        message.setFromExchangeDN(dn);
+        message.setPlainTextBody("Hello");
+        message.addRecipient(OutlookMessageRecipient.Type.TO, "cedric@jotlmsg.com", "Cédric");
+
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        message.writeTo(baos);
+        OutlookMessage parsed = new OutlookMessage(new ByteArrayInputStream(baos.toByteArray()));
+        assertEquals("shared@jotlmsg.com", parsed.getFrom());
+        assertEquals("Shared Mailbox", parsed.getFromName());
+        assertEquals(dn, parsed.getFromExchangeDN());
+    }
 }
