@@ -2,6 +2,7 @@ package ch.astorm.jotlmsg.io;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Arrays;
 
 import org.apache.poi.util.StringUtil;
 
@@ -54,6 +55,33 @@ public class OneOffEntryIDStructure extends FlatEntryStructure {
         String addressType = StringUtil.getFromUnicodeLE0Terminated(unicodeLEStrings, offset, (remaining - offset) / 2);
         offset += addressType.length() * 2 + 2;
         emailAddress = StringUtil.getFromUnicodeLE0Terminated(unicodeLEStrings, offset, (remaining - offset) / 2);
+    }
+
+    /**
+     * Returns true if the given bytes represent a One-Off EntryID, ie its provider UID
+     * is the one-off provider UID.
+     *
+     * @param entryID The EntryID bytes.
+     * @return True if the bytes represent a One-Off EntryID.
+     */
+    public static boolean isOneOffEntryID(byte[] entryID) {
+        int headerLength = FLAGS.length + UUID.length + VERSION.length + PAD_MAE_FORMAT_M_U_R_L_PAD.length;
+        return entryID!=null && entryID.length>=headerLength &&
+               Arrays.equals(UUID, Arrays.copyOfRange(entryID, FLAGS.length, FLAGS.length+UUID.length));
+    }
+
+    /**
+     * Parses a One-Off EntryID (without the size prefix of the FlatEntry).
+     *
+     * @param entryID The EntryID bytes.
+     * @return The parsed structure.
+     * @throws IllegalArgumentException If the bytes do not represent a One-Off EntryID.
+     */
+    public static OneOffEntryIDStructure parse(byte[] entryID) {
+        if(!isOneOffEntryID(entryID)) { throw new IllegalArgumentException("not a one-off EntryID"); }
+        ByteBuffer bf = ByteBuffer.allocate(4+entryID.length).order(ByteOrder.LITTLE_ENDIAN);
+        bf.putInt(entryID.length).put(entryID).flip();
+        return new OneOffEntryIDStructure(bf);
     }
 
     /**

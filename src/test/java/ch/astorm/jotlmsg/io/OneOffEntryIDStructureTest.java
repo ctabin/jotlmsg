@@ -2,7 +2,10 @@ package ch.astorm.jotlmsg.io;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -124,5 +127,20 @@ public class OneOffEntryIDStructureTest {
              assertEquals(ooe1.getDisplayName(), ooe2.getDisplayName());
              assertEquals(ooe1.getEmailAddress(), ooe2.getEmailAddress());
         }
+    }
+
+    @Test
+    public void testIsOneOffEntryIDAndParse() {
+        byte[] entryID = new OneOffEntryIDStructure("John Doe", "john@ex.com").getEntryID();
+        assertTrue(OneOffEntryIDStructure.isOneOffEntryID(entryID));
+        OneOffEntryIDStructure parsed = OneOffEntryIDStructure.parse(entryID);
+        assertEquals("John Doe", parsed.getDisplayName());
+        assertEquals("john@ex.com", parsed.getEmailAddress());
+
+        byte[] addressBookEntryID = new AddressBookEntryIDStructure("/o=Org/cn=Recipients/cn=jdoe").getEntryID();
+        assertFalse(OneOffEntryIDStructure.isOneOffEntryID(addressBookEntryID));
+        assertFalse(OneOffEntryIDStructure.isOneOffEntryID(new byte[4]));
+        assertFalse(OneOffEntryIDStructure.isOneOffEntryID(null));
+        assertThrows(IllegalArgumentException.class, () -> OneOffEntryIDStructure.parse(addressBookEntryID));
     }
 }

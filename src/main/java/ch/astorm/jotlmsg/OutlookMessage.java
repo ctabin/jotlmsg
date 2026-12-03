@@ -40,6 +40,7 @@ import ch.astorm.jotlmsg.OutlookMessageRecipient.Type;
 import ch.astorm.jotlmsg.io.UncompressedRtfOutputStream;
 import ch.astorm.jotlmsg.io.AddressBookEntryIDStructure;
 import ch.astorm.jotlmsg.io.FlatEntryListStructure;
+import ch.astorm.jotlmsg.io.FlatEntryStructure;
 import ch.astorm.jotlmsg.io.MessagePropertiesChunk;
 import ch.astorm.jotlmsg.io.OneOffEntryIDStructure;
 import ch.astorm.jotlmsg.io.PropertiesChunk;
@@ -941,10 +942,26 @@ public class OutlookMessage {
             }
         }
         if(replyToRecipentBytes!=null) {
-            FlatEntryListStructure<OneOffEntryIDStructure> fels = new FlatEntryListStructure<>(OneOffEntryIDStructure.class, replyToRecipentBytes);
+            FlatEntryListStructure<FlatEntryStructure> fels = new FlatEntryListStructure<>(FlatEntryStructure.class, replyToRecipentBytes);
+            List<FlatEntryStructure> entries = fels.getFlatEntryStructures();
+
+            //the names can only be mapped to the entries if their count match ([MS-OXCMAIL] 2.1.3.1.2)
+            String names = getStringChunk(mapiMessage.getMainChunks().getAll(), MAPIProperty.REPLY_RECIPIENT_NAMES);
+            String[] replyToNames = names!=null ? names.split(";") : null;
+            if(replyToNames!=null && replyToNames.length!=entries.size()) { replyToNames = null; }
+
             List<String> replyToRecipents = new ArrayList<>();
-            for(OneOffEntryIDStructure ooes : fels) {
-                replyToRecipents.add(ooes.getEmailAddress());
+            for(int i=0 ; i<entries.size() ; ++i) {
+                byte[] entryID = entries.get(i).getEntryID();
+                String email = null;
+                if(OneOffEntryIDStructure.isOneOffEntryID(entryID)) {
+                    email = OneOffEntryIDStructure.parse(entryID).getEmailAddress();
+                } else if(AddressBookEntryIDStructure.isAddressBookEntryID(entryID) && replyToNames!=null) {
+                    //the SMTP address of an Exchange address book entry cannot be resolved without
+                    //the address book: use the name only if it contains an address
+                    email = extractEmail(replyToNames[i]);
+                }
+                if(email!=null && !email.isEmpty()) { replyToRecipents.add(email); }
             }
             setReplyTo(replyToRecipents);
         }
