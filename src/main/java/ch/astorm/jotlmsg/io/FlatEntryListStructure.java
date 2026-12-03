@@ -68,7 +68,7 @@ public class FlatEntryListStructure<T extends FlatEntryStructure> implements Ite
             totalSize += 4; // 4 bytes variable size
 
             // Consider 4 byte alignment
-            totalSize = (totalSize + 4) & ~3;
+            totalSize = align(totalSize);
         }
 
         size = totalSize;
@@ -97,8 +97,8 @@ public class FlatEntryListStructure<T extends FlatEntryStructure> implements Ite
 
         for (int i = 0; i < count; i++) {
             flatEntryStructures.add(fesf.createFlatEntryStructure(clazz, bf));
-            // Consider 4 byte alignment
-            bf.position((bf.position() + 4) & ~3);
+            // Consider 4 byte alignment (the last entry may not be padded)
+            bf.position(Math.min(align(bf.position()), bf.limit()));
         }
     }
 
@@ -116,7 +116,7 @@ public class FlatEntryListStructure<T extends FlatEntryStructure> implements Ite
             totalSize += 4; // 4 bytes variable size
 
             // Consider 4 byte alignment
-            totalSize = (totalSize + 4) & ~3;
+            totalSize = align(totalSize);
         }
 
         // Allocate the complete ByteBuffer.
@@ -131,10 +131,22 @@ public class FlatEntryListStructure<T extends FlatEntryStructure> implements Ite
             bf.put(fes.getEntryID());
 
             // Consider 4 byte alignment
-            bf.position((bf.position() + 4) & ~3);
+            bf.position(align(bf.position()));
         }
         size = totalSize - 8;
         return bf.array();
+    }
+
+    /**
+     * Pads the given value to the next 4-byte boundary. A value that is already
+     * aligned is returned unchanged.
+     */
+    private static int align(int value) {
+        return (value + 3) & ~3;
+    }
+
+    private static long align(long value) {
+        return (value + 3) & ~3L;
     }
 
     @Override

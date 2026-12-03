@@ -2,6 +2,9 @@
 package ch.astorm.jotlmsg;
 
 import ch.astorm.jotlmsg.OutlookMessageRecipient.Type;
+import ch.astorm.jotlmsg.io.FlatEntryListStructureTest;
+import ch.astorm.jotlmsg.io.OneOffEntryIDStructure;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -155,5 +158,21 @@ public class OutlookMessageTest {
         assertEquals("john.doe@gmail.com", OutlookMessage.extractEmail("john.doe@gmail.com,francis.max@blast.com"));
         assertEquals("john.doe@gmail.com", OutlookMessage.extractEmail("John <john.doe@gmail.com>,francis.max@blast.com"));
         assertEquals("john.doe@gmail.com", OutlookMessage.extractEmail("john.doe@gmail.com , Francis <francis.max@blast.com>"));
+    }
+
+    @Test
+    public void testParsingReplyToWithAlignedEntry() throws IOException {
+        OutlookMessage source = new OutlookMessage();
+        source.setSubject("Reply-To with display name");
+        source.setPlainTextBody("Body");
+        source.setReplyTo(List.of("john@ex.com"));
+
+        //entry of 80 bytes (already aligned on 4 bytes), as written by Outlook for 'John Doe <john@ex.com>'
+        byte[] entries = FlatEntryListStructureTest.encodeFlatEntryList(List.of(new OneOffEntryIDStructure("John Doe", "john@ex.com"), new OneOffEntryIDStructure("reply@test.com")));
+        byte[] msg = MsgTestUtils.replaceDocument(MsgTestUtils.toMsg(source), null, "__substg1.0_004F0102", entries);
+
+        OutlookMessage message = new OutlookMessage(new ByteArrayInputStream(msg));
+        assertEquals("Reply-To with display name", message.getSubject());
+        assertEquals(List.of("john@ex.com", "reply@test.com"), message.getReplyTo());
     }
 }
