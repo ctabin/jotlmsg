@@ -328,6 +328,37 @@ public class OutlookMessageMIMETest {
         assertTrue(secondRelatedBodyPart.getDataHandler().getContentType().startsWith("image/png"));
     }
 
+    @Test
+    public void attachmentWithoutMimeType_shouldUseOctetStream() throws Exception {
+        OutlookMessage message = new OutlookMessage();
+        message.setPlainTextBody("Hello");
+        message.addAttachment("data.bin", null, new ByteArrayInputStream(new byte[] { 1, 2, 3 }));
+        message.addAttachment("empty.bin", " ", new ByteArrayInputStream(new byte[] { 4 }));
+
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        message.toMimeMessage().writeTo(baos);
+
+        MimeMessage parsed = new MimeMessage(null, new ByteArrayInputStream(baos.toByteArray()));
+        Multipart mixed = (Multipart)parsed.getContent();
+        assertEquals(3, mixed.getCount());
+        assertTrue(mixed.getBodyPart(1).isMimeType("application/octet-stream"));
+        assertEquals("data.bin", mixed.getBodyPart(1).getFileName());
+        assertTrue(mixed.getBodyPart(2).isMimeType("application/octet-stream"));
+    }
+
+    @Test
+    public void parsedAttachmentWithoutMimeType_shouldBeConvertible() throws Exception {
+        OutlookMessage source = new OutlookMessage();
+        source.setPlainTextBody("Hello");
+        source.addAttachment("data.bin", null, new ByteArrayInputStream(new byte[] { 1, 2, 3 }));
+        ByteArrayOutputStream msg = new ByteArrayOutputStream();
+        source.writeTo(msg);
+
+        OutlookMessage parsed = new OutlookMessage(new ByteArrayInputStream(msg.toByteArray()));
+        assertNull(parsed.getAttachments().get(0).getMimeType());
+        parsed.toMimeMessage().writeTo(new ByteArrayOutputStream());
+    }
+
     private static class CheckableInputStream extends InputStream {
         private boolean closed = false;
 

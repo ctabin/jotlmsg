@@ -514,7 +514,7 @@ public class OutlookMessage {
                 String contentId = attachment.getContentId();
 
                 MimeBodyPart part = new MimeBodyPart();
-                part.setDataHandler(new DataHandler(new ByteArrayDataSource(data, mimeType)));
+                part.setDataHandler(new DataHandler(new ByteArrayDataSource(data, mimeTypeOrDefault(mimeType))));
                 part.setContentID(contentId);
                 part.setHeader("Content-Disposition", "inline");
                 part.setFileName(name);
@@ -533,7 +533,7 @@ public class OutlookMessage {
             String contentId = attachment.getContentId();
 
             MimeBodyPart part = new MimeBodyPart();
-            part.setDataHandler(new DataHandler(new ByteArrayDataSource(data, mimeType)));
+            part.setDataHandler(new DataHandler(new ByteArrayDataSource(data, mimeTypeOrDefault(mimeType))));
             if (contentId != null) {
                 part.setContentID(contentId);
                 part.setHeader("Content-Disposition", "inline");
@@ -544,6 +544,15 @@ public class OutlookMessage {
         
         message.setContent(multipart);
         return message;
+    }
+
+    /**
+     * Default MIME type of an attachment without MIME type.
+     */
+    private static final String DEFAULT_ATTACHMENT_MIME_TYPE = "application/octet-stream";
+
+    private static String mimeTypeOrDefault(String mimeType) {
+        return mimeType!=null && !mimeType.trim().isEmpty() ? mimeType : DEFAULT_ATTACHMENT_MIME_TYPE;
     }
 
     private static final Pattern MIXED_MAIL = Pattern.compile("[^\\s<>,/]+@[^\\s<>,/]+");
