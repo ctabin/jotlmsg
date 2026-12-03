@@ -1071,6 +1071,11 @@ public class OutlookMessage {
             StringChunk mimeType = attachmentChunk.getAttachMimeTag();
             StringChunk contentId = attachmentChunk.getAttachContentId();
 
+            if(data==null && attachmentChunk.isEmbeddedMessage()) {
+                parseEmbeddedMessageAttachment(attachmentChunk);
+                continue;
+            }
+
             String name = firstNonBlank(longFileName, fileName);
             if(name==null) { name = attachmentChunk.getPOIFSName(); }
             InputStream dataIS = data!=null ? new ByteArrayInputStream(data.getValue()) : null;
@@ -1080,6 +1085,43 @@ public class OutlookMessage {
         }
     }
     
+    /**
+     * MIME type of an embedded Outlook message.
+     */
+    private static final String EMBEDDED_MESSAGE_MIME_TYPE = "application/vnd.ms-outlook";
+
+    /**
+     * Parses an attachment that is an embedded Outlook message (for instance a message
+     * forwarded as attachment). Such attachment has no binary data: its content is a
+     * message storage. The embedded message is parsed and its content will be generated
+     * as a {@code .msg} file.
+     *
+     * @param attachmentChunk The attachment.
+     */
+    private void parseEmbeddedMessageAttachment(AttachmentChunks attachmentChunk) {
+        OutlookMessage embeddedMessage;
+        try { embeddedMessage = new OutlookMessage(attachmentChunk.getEmbeddedMessage()); }
+        catch(IOException ioe) { embeddedMessage = null; }
+
+        String name = firstNonBlank(attachmentChunk.getAttachLongFileName(), attachmentChunk.getAttachFileName(), attachmentChunk.getAttachDisplayName());
+        if(name==null && embeddedMessage!=null && embeddedMessage.getSubject()!=null && !embeddedMessage.getSubject().trim().isEmpty()) { name = embeddedMessage.getSubject(); }
+        if(name==null) { name = attachmentChunk.getPOIFSName(); }
+        if(!name.toLowerCase(Locale.ROOT).endsWith(".msg")) { name += ".msg"; }
+
+        StringChunk mimeType = attachmentChunk.getAttachMimeTag();
+        String mimeTypeVal = mimeType!=null && mimeType.getValue()!=null && !mimeType.getValue().trim().isEmpty() ? mimeType.getValue() : EMBEDDED_MESSAGE_MIME_TYPE;
+
+        final OutlookMessage message = embeddedMessage;
+        InputStreamCreator creator = message==null ? null : a -> {
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            message.writeTo(baos);
+            return new ByteArrayInputStream(baos.toByteArray());
+        };
+        OutlookMessageAttachment attachment = addAttachment(name, mimeTypeVal, creator);
+        StringChunk contentId = attachmentChunk.getAttachContentId();
+        attachment.setContentId(contentId!=null ? contentId.getValue() : null);
+    }
+
     private static String firstNonBlank(StringChunk... chunks) {
         for(StringChunk chunk : chunks) {
             String value = chunk!=null ? chunk.getValue() : null;
