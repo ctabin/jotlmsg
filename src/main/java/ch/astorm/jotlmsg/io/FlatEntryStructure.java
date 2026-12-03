@@ -21,14 +21,16 @@ public class FlatEntryStructure {
      * Constructor for byte parsing.
      * 
      * @param bf {@link java.nio.ByteBuffer} source for parsing. 
+     * @throws IllegalArgumentException If the size of the entry exceeds the available bytes.
      */
     public FlatEntryStructure(ByteBuffer bf) {
-        // Size is stored in 4 bytes.
-        size = bf.getInt();
+        // Size is stored in 4 bytes, as an unsigned integer.
+        size = Integer.toUnsignedLong(bf.getInt());
+        if(size>bf.remaining()) { throw new IllegalArgumentException("invalid FlatEntry size: "+size+" (remaining bytes: "+bf.remaining()+")"); }
 
         // Copy entry bytes from ByteBuffer.
-        entryID = new byte[Long.valueOf(size).intValue()];
-        bf.get(entryID, 0, Long.valueOf(size).intValue());
+        entryID = new byte[(int)size];
+        bf.get(entryID, 0, (int)size);
     }
     
     /**
