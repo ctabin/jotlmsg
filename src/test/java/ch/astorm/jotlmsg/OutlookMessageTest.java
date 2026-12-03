@@ -30,6 +30,10 @@ import java.util.Random;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import ch.astorm.jotlmsg.io.AddressBookEntryIDStructure;
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 public class OutlookMessageTest {
     
@@ -295,5 +299,55 @@ public class OutlookMessageTest {
             }
             assertEquals(expected, OutlookMessage.extractEmail(str), "input: '"+str+"'");
         }
+    }
+
+    private static byte[] encodeFlatEntryList(byte[]... entryIDs) {
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        for(byte[] entryID : entryIDs) {
+            assertTrue((4+entryID.length)%4!=0); //aligned entries are covered by FlatEntryListStructureTest
+            body.writeBytes(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(entryID.length).array());
+            body.writeBytes(entryID);
+            while(body.size()%4!=0) { body.write(0); }
+        }
+        ByteArrayOutputStream list = new ByteArrayOutputStream();
+        list.writeBytes(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putInt(entryIDs.length).putInt(body.size()).array());
+        list.writeBytes(body.toByteArray());
+        return list.toByteArray();
+    }
+
+    private static OutlookMessage parseWithReplyTo(byte[] entries, String names) throws IOException {
+        OutlookMessage source = new OutlookMessage();
+        source.setSubject("Subject");
+        source.setPlainTextBody("Body");
+        source.setReplyTo(List.of("placeholder@test.com"));
+        byte[] msg = MsgTestUtils.replaceDocument(MsgTestUtils.toMsg(source), null, "__substg1.0_004F0102", entries);
+        msg = MsgTestUtils.replaceDocument(msg, null, "__substg1.0_0050001F", names.getBytes(StandardCharsets.UTF_16LE));
+        return new OutlookMessage(new ByteArrayInputStream(msg));
+    }
+
+    private static final byte[] ADDRESS_BOOK_ENTRY = new AddressBookEntryIDStructure("/o=Org/ou=Exchange Administrative Group (FYDIBOHF23SPDLT)/cn=Recipients/cn=johndoe").getEntryID();
+
+    @Test
+    public void testParsingReplyToAddressBookEntryWithAddressInName() throws IOException {
+        byte[] entries = encodeFlatEntryList(ADDRESS_BOOK_ENTRY, new OneOffEntryIDStructure("other@test.com").getEntryID());
+        OutlookMessage message = parseWithReplyTo(entries, "John Doe <jdoe@test.com>;other@test.com");
+        assertEquals("Subject", message.getSubject());
+        assertEquals(List.of("jdoe@test.com", "other@test.com"), message.getReplyTo());
+    }
+
+    @Test
+    public void testParsingReplyToAddressBookEntryWithoutAddress() throws IOException {
+        byte[] entries = encodeFlatEntryList(ADDRESS_BOOK_ENTRY, new OneOffEntryIDStructure("other@test.com").getEntryID());
+        OutlookMessage message = parseWithReplyTo(entries, "John Doe;other@test.com");
+        assertEquals("Subject", message.getSubject());
+        assertEquals(List.of("other@test.com"), message.getReplyTo());
+    }
+
+    @Test
+    public void testParsingReplyToUnknownEntry() throws IOException {
+        byte[] unknown = new byte[30]; //unknown provider UID
+        byte[] entries = encodeFlatEntryList(unknown, new OneOffEntryIDStructure("other@test.com").getEntryID());
+        OutlookMessage message = parseWithReplyTo(entries, "Unknown <unknown@test.com>;other@test.com");
+        assertEquals(List.of("other@test.com"), message.getReplyTo());
     }
 }
