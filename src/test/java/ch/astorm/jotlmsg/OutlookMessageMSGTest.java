@@ -2,15 +2,23 @@
 package ch.astorm.jotlmsg;
 
 import ch.astorm.jotlmsg.OutlookMessageRecipient.Type;
+import ch.astorm.jotlmsg.io.OneOffEntryIDStructure;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
+import org.apache.poi.hsmf.MAPIMessage;
+import org.apache.poi.hsmf.datatypes.ByteChunk;
+import org.apache.poi.hsmf.datatypes.MAPIProperty;
+import org.apache.poi.hsmf.datatypes.RecipientChunks;
 import org.apache.poi.util.IOUtils;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -243,6 +251,40 @@ public class OutlookMessageMSGTest {
         message.setReplyTo(replytos);
         
         testMessage(message);
+    }
+
+    @Test
+    public void testDisplayRecipients() throws Exception {
+        OutlookMessage message = new OutlookMessage();
+        message.setSubject("This is a message");
+        message.setPlainTextBody("Hello");
+        message.addRecipient(OutlookMessageRecipient.Type.TO, "cedric@jotlmsg.com", "Cédric");
+        message.addRecipient(OutlookMessageRecipient.Type.TO, "ctabin@jotlmsg.com");
+        message.addRecipient(OutlookMessageRecipient.Type.CC, "cc@jotlmsg.com");
+        message.addRecipient(OutlookMessageRecipient.Type.BCC, "bcc@jotlmsg.com", "Hidden");
+
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        message.writeTo(baos);
+
+        try(MAPIMessage mapiMessage = new MAPIMessage(new ByteArrayInputStream(baos.toByteArray()))) {
+            assertEquals("Cédric; ctabin@jotlmsg.com", mapiMessage.getDisplayTo());
+            assertEquals("cc@jotlmsg.com", mapiMessage.getDisplayCC());
+            assertEquals("Hidden", mapiMessage.getDisplayBCC());
+
+            //the one-off entry id of a recipient without name uses the email as display name
+            RecipientChunks recipient = Arrays.stream(mapiMessage.getRecipientDetailsChunks())
+                    .filter(r -> "ctabin@jotlmsg.com".equals(r.getRecipientEmailAddress()))
+                    .findFirst().orElseThrow();
+            byte[] entryID = Arrays.stream(recipient.getAll())
+                    .filter(c -> c instanceof ByteChunk && c.getChunkId()==MAPIProperty.ENTRY_ID.id)
+                    .map(c -> ((ByteChunk)c).getValue())
+                    .findFirst().orElseThrow();
+            ByteBuffer flatEntry = ByteBuffer.allocate(4+entryID.length).order(ByteOrder.LITTLE_ENDIAN);
+            flatEntry.putInt(entryID.length).put(entryID).flip();
+            OneOffEntryIDStructure oneOff = new OneOffEntryIDStructure(flatEntry);
+            assertEquals("ctabin@jotlmsg.com", oneOff.getDisplayName());
+            assertEquals("ctabin@jotlmsg.com", oneOff.getEmailAddress());
+        }
     }
 
     @Test

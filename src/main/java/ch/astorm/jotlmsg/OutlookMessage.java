@@ -675,9 +675,14 @@ public class OutlookMessage {
 	            // Note: There must be responding REPLY_RECIPIENT_ENTRIES and REPLY_RECIPIENT_NAMES MAPIProperties.
 	            topLevelChunk.setProperty(new PropertyValue(MAPIProperty.REPLY_RECIPIENT_ENTRIES, FLAG_READABLE | FLAG_WRITEABLE, fels.toBytes())); 
 	            topLevelChunk.setProperty(new PropertyValue(MAPIProperty.REPLY_RECIPIENT_NAMES, FLAG_READABLE | FLAG_WRITEABLE, StringUtil.getToUnicodeLE(replyToRecipentNames))); 
-	        } 
+	        }
         }
-        
+
+        //summary of the recipients (displayed by some clients, such as the new Outlook, instead of the recipient table)
+        topLevelChunk.setProperty(new PropertyValue(MAPIProperty.DISPLAY_TO, FLAG_READABLE | FLAG_WRITEABLE, StringUtil.getToUnicodeLE(createDisplayRecipients(Type.TO))));
+        topLevelChunk.setProperty(new PropertyValue(MAPIProperty.DISPLAY_CC, FLAG_READABLE | FLAG_WRITEABLE, StringUtil.getToUnicodeLE(createDisplayRecipients(Type.CC))));
+        topLevelChunk.setProperty(new PropertyValue(MAPIProperty.DISPLAY_BCC, FLAG_READABLE | FLAG_WRITEABLE, StringUtil.getToUnicodeLE(createDisplayRecipients(Type.BCC))));
+
         topLevelChunk.writeTo(fs.getRoot());
         
         //creates the recipients
@@ -713,7 +718,7 @@ public class OutlookMessage {
                 }
             }
 
-            final OneOffEntryIDStructure oneOffEntryIDStructure = new OneOffEntryIDStructure(name != null ? name : "", email != null ? email : "");
+            final OneOffEntryIDStructure oneOffEntryIDStructure = new OneOffEntryIDStructure(name != null ? name : email != null ? email : "", email != null ? email : "");
             recipStorage.setProperty(new PropertyValue(MAPIProperty.ENTRY_ID, FLAG_READABLE | FLAG_WRITEABLE, oneOffEntryIDStructure.getEntryID()));
             recipStorage.setProperty(new PropertyValue(MAPIProperty.RECIPIENT_ENTRY_ID, FLAG_READABLE | FLAG_WRITEABLE, oneOffEntryIDStructure.getEntryID(), Types.BINARY));
 
@@ -760,6 +765,23 @@ public class OutlookMessage {
         
         fs.writeFilesystem(outputStream);
         fs.close();
+    }
+
+    /**
+     * Creates the value of the {@code PR_DISPLAY_TO}, {@code PR_DISPLAY_CC} or {@code PR_DISPLAY_BCC}
+     * property: the display names (or emails if not defined) of the recipients of the given
+     * {@code type}, separated by {@code "; "}, as Outlook does.
+     */
+    private String createDisplayRecipients(Type type) {
+        StringBuilder builder = new StringBuilder(64);
+        for(OutlookMessageRecipient recipient : getRecipients(type)) {
+            String name = recipient.getName();
+            String display = name!=null && !name.isEmpty() ? name : recipient.getEmail();
+            if(display==null || display.isEmpty()) { continue; }
+            if(builder.length()>0) { builder.append("; "); }
+            builder.append(display);
+        }
+        return builder.toString();
     }
 
     private byte[] readAttachement(OutlookMessageAttachment attachment) throws IOException {
