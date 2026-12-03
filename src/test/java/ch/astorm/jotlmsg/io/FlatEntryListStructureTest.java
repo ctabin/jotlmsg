@@ -4,8 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.Iterator;
 import java.util.List;
 
@@ -103,5 +106,72 @@ public class FlatEntryListStructureTest {
         FlatEntryListStructure<OneOffEntryIDStructure> fels = new FlatEntryListStructure<>();
         fels.addFlatEntryStructure(new OneOffEntryIDStructure("test@test.com"));
         assertEquals(1, fels.getCount());
+    }
+
+    /**
+     * Encodes the given entries as a FlatEntryList where each FlatEntry is padded
+     * to a 4-byte boundary (no padding when already aligned), as Outlook does.
+     */
+    public static byte[] encodeFlatEntryList(List<? extends FlatEntryStructure> entries) {
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        for(FlatEntryStructure entry : entries) {
+            byte[] entryID = entry.getEntryID();
+            body.writeBytes(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(entryID.length).array());
+            body.writeBytes(entryID);
+            while(body.size()%4!=0) { body.write(0); }
+        }
+        ByteArrayOutputStream list = new ByteArrayOutputStream();
+        list.writeBytes(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putInt(entries.size()).putInt(body.size()).array());
+        list.writeBytes(body.toByteArray());
+        return list.toByteArray();
+    }
+
+    @Test
+    public void testParseAlignedEntry() {
+        //4 (size) + 38 + 2*(8+11) = 80 bytes: already aligned, hence no padding
+        OneOffEntryIDStructure entry = new OneOffEntryIDStructure("John Doe", "john@ex.com");
+        assertEquals(0, (4+entry.getSize())%4);
+
+        byte[] bytes = encodeFlatEntryList(List.of(entry));
+        FlatEntryListStructure<OneOffEntryIDStructure> fels = new FlatEntryListStructure<>(OneOffEntryIDStructure.class, bytes);
+        assertEquals(1, fels.getCount());
+        assertEquals("John Doe", fels.getFlatEntryStructures().get(0).getDisplayName());
+        assertEquals("john@ex.com", fels.getFlatEntryStructures().get(0).getEmailAddress());
+    }
+
+    @Test
+    public void testParseAlignedEntryFollowedByAnother() {
+        List<OneOffEntryIDStructure> entries = List.of(new OneOffEntryIDStructure("John Doe", "john@ex.com"), new OneOffEntryIDStructure("reply@test.com"));
+        byte[] bytes = encodeFlatEntryList(entries);
+        FlatEntryListStructure<OneOffEntryIDStructure> fels = new FlatEntryListStructure<>(OneOffEntryIDStructure.class, bytes);
+        assertEquals(2, fels.getCount());
+        assertEquals("john@ex.com", fels.getFlatEntryStructures().get(0).getEmailAddress());
+        assertEquals("reply@test.com", fels.getFlatEntryStructures().get(1).getEmailAddress());
+    }
+
+    @Test
+    public void testWriteAlignedEntry() {
+        List<OneOffEntryIDStructure> entries = List.of(new OneOffEntryIDStructure("John Doe", "john@ex.com"), new OneOffEntryIDStructure("reply@test.com"));
+        FlatEntryListStructure<OneOffEntryIDStructure> fels = new FlatEntryListStructure<>();
+        entries.forEach(fels::addFlatEntryStructure);
+
+        byte[] expected = encodeFlatEntryList(entries);
+        assertEquals(expected.length-8, fels.getSize());
+        assertArrayEquals(expected, fels.toBytes());
+        assertEquals(expected.length-8, fels.getSize());
+    }
+
+    @Test
+    public void testParseUnpaddedLastEntry() {
+        //some writers do not pad the last entry
+        OneOffEntryIDStructure entry = new OneOffEntryIDStructure("reply@test.com");
+        byte[] padded = encodeFlatEntryList(List.of(entry));
+        int unpaddedLength = 8+4+(int)entry.getSize();
+        byte[] unpadded = new byte[unpaddedLength];
+        System.arraycopy(padded, 0, unpadded, 0, unpaddedLength);
+        ByteBuffer.wrap(unpadded).order(ByteOrder.LITTLE_ENDIAN).putInt(4, unpaddedLength-8);
+
+        FlatEntryListStructure<OneOffEntryIDStructure> fels = new FlatEntryListStructure<>(OneOffEntryIDStructure.class, unpadded);
+        assertEquals("reply@test.com", fels.getFlatEntryStructures().get(0).getEmailAddress());
     }
 }
