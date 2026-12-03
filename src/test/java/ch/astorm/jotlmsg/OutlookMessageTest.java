@@ -13,6 +13,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.TimeZone;
 import org.apache.commons.io.IOUtils;
+import org.apache.poi.hsmf.MAPIMessage;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -174,5 +175,55 @@ public class OutlookMessageTest {
         OutlookMessage message = new OutlookMessage(new ByteArrayInputStream(msg));
         assertEquals("Reply-To with display name", message.getSubject());
         assertEquals(List.of("john@ex.com", "reply@test.com"), message.getReplyTo());
+    }
+
+    private static OutlookMessage createMessageWithAttachment() {
+        OutlookMessage message = new OutlookMessage();
+        message.setSubject("Subject");
+        message.setPlainTextBody("Body");
+        message.addRecipient(Type.TO, "to@test.com");
+        message.addAttachment("file.txt", "text/plain", new ByteArrayInputStream("content".getBytes(StandardCharsets.UTF_8)));
+        return message;
+    }
+
+    @Test
+    public void testParsingWithNullOnMissingChunk() throws IOException {
+        //unsent message: no date at all
+        byte[] msg = MsgTestUtils.toMsg(createMessageWithAttachment());
+        try(MAPIMessage mapiMessage = new MAPIMessage(new ByteArrayInputStream(msg))) {
+            mapiMessage.setReturnNullOnMissingChunk(true);
+            OutlookMessage message = new OutlookMessage(mapiMessage);
+            assertNull(message.getSentDate());
+            assertEquals("Subject", message.getSubject());
+        }
+    }
+
+    @Test
+    public void testParsingAttachmentWithEmptyName() throws IOException {
+        String attachDir = "__attach_version1.0_#00000000";
+        byte[] msg = MsgTestUtils.replaceDocument(MsgTestUtils.toMsg(createMessageWithAttachment()), attachDir, "__substg1.0_3707001F", new byte[0]); //long filename
+
+        OutlookMessage message = new OutlookMessage(new ByteArrayInputStream(msg));
+        assertEquals("file.txt", message.getAttachments().get(0).getName());
+
+        msg = MsgTestUtils.replaceDocument(msg, attachDir, "__substg1.0_3704001F", " ".getBytes(StandardCharsets.UTF_16LE)); //short filename
+        message = new OutlookMessage(new ByteArrayInputStream(msg));
+        assertEquals(attachDir, message.getAttachments().get(0).getName());
+        assertEquals("content", IOUtils.toString(message.getAttachments().get(0).getNewInputStream(), StandardCharsets.UTF_8));
+    }
+
+    @Test
+    public void testParsingCorruptedReplyTo() throws IOException {
+        OutlookMessage source = createMessageWithAttachment();
+        source.setReplyTo(List.of("reply@test.com"));
+        byte[] corrupted = { 1, 0, 0, 0, 8, 0, 0, 0, 10, 0, 0, 0, 1, 2 }; //entry of 10 bytes, only 2 available
+        byte[] msg = MsgTestUtils.replaceDocument(MsgTestUtils.toMsg(source), null, "__substg1.0_004F0102", corrupted);
+
+        OutlookMessage message = new OutlookMessage(new ByteArrayInputStream(msg));
+        assertNull(message.getReplyTo());
+        assertEquals("Subject", message.getSubject());
+        assertEquals("Body", message.getPlainTextBody());
+        assertEquals(1, message.getAllRecipients().size());
+        assertEquals(1, message.getAttachments().size());
     }
 }

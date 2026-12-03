@@ -1008,8 +1008,9 @@ public class OutlookMessage {
         }
 
         if(sentDate==null) {
+            //may be null if the MAPIMessage is configured to return null on missing chunks
             Calendar msgDate = mapiMessage.getMessageDate();
-            this.sentDate = msgDate.getTime();
+            this.sentDate = msgDate!=null ? msgDate.getTime() : null;
         }
     }
 
@@ -1029,9 +1030,8 @@ public class OutlookMessage {
             StringChunk mimeType = attachmentChunk.getAttachMimeTag();
             StringChunk contentId = attachmentChunk.getAttachContentId();
 
-            String name = longFileName!=null ? longFileName.getValue() :
-                          fileName!=null ?     fileName.getValue() :
-                                               attachmentChunk.getPOIFSName();
+            String name = firstNonBlank(longFileName, fileName);
+            if(name==null) { name = attachmentChunk.getPOIFSName(); }
             InputStream dataIS = data!=null ? new ByteArrayInputStream(data.getValue()) : null;
             String mimeTypeVal = mimeType!=null ? mimeType.getValue() : null;
             OutlookMessageAttachment attachment = addAttachment(name, mimeTypeVal, dataIS);
@@ -1039,9 +1039,21 @@ public class OutlookMessage {
         }
     }
     
+    private static String firstNonBlank(StringChunk... chunks) {
+        for(StringChunk chunk : chunks) {
+            String value = chunk!=null ? chunk.getValue() : null;
+            if(value!=null && !value.trim().isEmpty()) { return value; }
+        }
+        return null;
+    }
+
+    /**
+     * Invokes the given parsing step. A missing chunk or invalid data (for instance a corrupted
+     * property) only skips this step, so the rest of the message can still be read.
+     */
     private boolean silent(SilentCallFailure call) {
         try { call.invoke(); }
-        catch(ChunkNotFoundException ignored) { return false; }
+        catch(ChunkNotFoundException | RuntimeException ignored) { return false; }
         return true;
     }
 
