@@ -19,6 +19,8 @@ import org.apache.poi.hsmf.MAPIMessage;
 import org.apache.poi.hsmf.datatypes.ByteChunk;
 import org.apache.poi.hsmf.datatypes.MAPIProperty;
 import org.apache.poi.hsmf.datatypes.RecipientChunks;
+import org.apache.poi.hsmf.datatypes.Chunk;
+import org.apache.poi.hsmf.datatypes.StringChunk;
 import org.apache.poi.util.IOUtils;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -304,5 +306,34 @@ public class OutlookMessageMSGTest {
         assertEquals("shared@jotlmsg.com", parsed.getFrom());
         assertEquals("Shared Mailbox", parsed.getFromName());
         assertEquals(dn, parsed.getFromExchangeDN());
+    }
+
+    private static String getStringProperty(MAPIMessage mapiMessage, MAPIProperty property) {
+        for(Chunk chunk : mapiMessage.getMainChunks().getAll().getOrDefault(property, List.of())) {
+            if(chunk instanceof StringChunk) { return ((StringChunk)chunk).getValue(); }
+        }
+        return null;
+    }
+
+    @Test
+    public void testMixedFromAndReplyToAddresses() throws Exception {
+        OutlookMessage message = new OutlookMessage();
+        message.setSubject("Mixed addresses");
+        message.setPlainTextBody("Hello");
+        message.setFrom("John Doe <john@jotlmsg.com>");
+        message.setReplyTo(List.of("Reply Team <reply@jotlmsg.com>", "other@jotlmsg.com"));
+
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        message.writeTo(baos);
+
+        try(MAPIMessage mapiMessage = new MAPIMessage(new ByteArrayInputStream(baos.toByteArray()))) {
+            assertEquals("john@jotlmsg.com", getStringProperty(mapiMessage, MAPIProperty.SENDER_EMAIL_ADDRESS));
+            assertEquals("John Doe <john@jotlmsg.com>", getStringProperty(mapiMessage, MAPIProperty.SENDER_NAME));
+            assertEquals("Reply Team <reply@jotlmsg.com>;other@jotlmsg.com", getStringProperty(mapiMessage, MAPIProperty.REPLY_RECIPIENT_NAMES));
+        }
+
+        OutlookMessage parsed = new OutlookMessage(new ByteArrayInputStream(baos.toByteArray()));
+        assertEquals("John Doe <john@jotlmsg.com>", parsed.getFrom());
+        assertEquals(List.of("reply@jotlmsg.com", "other@jotlmsg.com"), parsed.getReplyTo());
     }
 }
