@@ -204,7 +204,8 @@ public class OutlookMessage {
     /**
      * Defines the display name of the {@code From} address (for instance the name
      * of a shared mailbox). This value may be null.
-     * <p>This value is only used in combination with {@link #getFromExchangeDN()}.</p>
+     * <p>In the {@code .msg} file, this value is only used in combination with {@link #getFromExchangeDN()}.
+     * It is also used as display name of the {@code From} address by {@link #toMimeMessage()}.</p>
      */
     public String getFromName() { return fromName; }
     public void setFromName(String fromName) { this.fromName = fromName; }
@@ -651,7 +652,9 @@ public class OutlookMessage {
                 topLevelChunk.setProperty(new PropertyValue(MAPIProperty.SENT_REPRESENTING_EMAIL_ADDRESS, FLAG_READABLE | FLAG_WRITEABLE, StringUtil.getToUnicodeLE(fromEmail)));
             }
         } else if(from!=null) {
-            topLevelChunk.setProperty(new PropertyValue(MAPIProperty.SENDER_EMAIL_ADDRESS, FLAG_READABLE | FLAG_WRITEABLE, StringUtil.getToUnicodeLE(from))); 
+            //the From value may be a mixed string like 'John Doe <john@doe.com>'
+            String fromEmail = extractEmail(from);
+            topLevelChunk.setProperty(new PropertyValue(MAPIProperty.SENDER_EMAIL_ADDRESS, FLAG_READABLE | FLAG_WRITEABLE, StringUtil.getToUnicodeLE(fromEmail!=null ? fromEmail : from)));
             topLevelChunk.setProperty(new PropertyValue(MAPIProperty.SENDER_NAME, FLAG_READABLE | FLAG_WRITEABLE, StringUtil.getToUnicodeLE(from))); 
         }
 
@@ -668,7 +671,9 @@ public class OutlookMessage {
 	                replyToRecipentNames += ";";
 	            }
 	            replyToRecipentNames += replyToRecipent; 
-	            fels.addFlatEntryStructure(new OneOffEntryIDStructure(replyToRecipent) );
+	            //the entry must hold the address only, not a mixed string like 'John Doe <john@doe.com>'
+	            String replyToEmail = extractEmail(replyToRecipent);
+	            fels.addFlatEntryStructure(new OneOffEntryIDStructure(replyToEmail!=null ? replyToEmail : replyToRecipent));
 	        }
 	
 	        if(replyToRecipentNames!=null && fels.getCount()>0) {
