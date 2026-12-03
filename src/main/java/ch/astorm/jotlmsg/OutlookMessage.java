@@ -148,7 +148,9 @@ public class OutlookMessage {
      * @throws IOException If an I/O error occurs.
      */
     public OutlookMessage(InputStream mapiMessageInputStream) throws IOException {
-        this(new MAPIMessage(mapiMessageInputStream));
+        try(MAPIMessage mapiMessage = new MAPIMessage(mapiMessageInputStream)) {
+            parseMAPIMessage(mapiMessage);
+        }
     }
     
     /**
@@ -158,7 +160,10 @@ public class OutlookMessage {
      * @throws IOException If an I/O error occurs.
      */
     public OutlookMessage(File mapiMessageFile) throws IOException {
-        this(new MAPIMessage(mapiMessageFile));
+        //all the data is copied during the parsing, hence the file can be released
+        try(MAPIMessage mapiMessage = new MAPIMessage(mapiMessageFile)) {
+            parseMAPIMessage(mapiMessage);
+        }
     }
     
     /**

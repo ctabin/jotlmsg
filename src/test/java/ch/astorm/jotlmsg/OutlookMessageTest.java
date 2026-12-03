@@ -18,6 +18,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import org.junit.jupiter.api.Test;
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.io.TempDir;
 
 public class OutlookMessageTest {
     
@@ -225,5 +232,32 @@ public class OutlookMessageTest {
         assertEquals("Body", message.getPlainTextBody());
         assertEquals(1, message.getAllRecipients().size());
         assertEquals(1, message.getAttachments().size());
+    }
+
+    private static long countOpenFileDescriptors() throws IOException {
+        try(var fds = Files.list(Path.of("/proc/self/fd"))) {
+            return fds.count();
+        }
+    }
+
+    @Test
+    public void testParsingFileReleasesIt(@TempDir Path tempDir) throws IOException {
+        Assumptions.assumeTrue(Files.isDirectory(Path.of("/proc/self/fd")), "requires /proc/self/fd");
+
+        File file = tempDir.resolve("attachment.msg").toFile();
+        try(InputStream msg = OutlookMessageTest.class.getResourceAsStream("msoutlook/attachment.msg")) {
+            Files.copy(msg, file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
+
+        long before = countOpenFileDescriptors();
+        OutlookMessage message = null;
+        for(int i=0 ; i<50 ; ++i) { message = new OutlookMessage(file); }
+        long after = countOpenFileDescriptors();
+        assertTrue(after-before<10, "leaked file descriptors: "+(after-before));
+
+        //the data is still available once the file is released
+        Files.delete(file.toPath());
+        String data = IOUtils.toString(message.getAttachments().get(0).getNewInputStream(), StandardCharsets.UTF_8);
+        assertEquals("This is some basic content of attached file.", data);
     }
 }
