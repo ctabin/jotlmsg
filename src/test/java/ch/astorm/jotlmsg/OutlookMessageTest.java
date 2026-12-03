@@ -25,6 +25,11 @@ import java.nio.file.StandardCopyOption;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.io.TempDir;
+import java.time.Duration;
+import java.util.Random;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 public class OutlookMessageTest {
     
@@ -259,5 +264,36 @@ public class OutlookMessageTest {
         Files.delete(file.toPath());
         String data = IOUtils.toString(message.getAttachments().get(0).getNewInputStream(), StandardCharsets.UTF_8);
         assertEquals("This is some basic content of attached file.", data);
+    }
+
+    @Test
+    public void testEmailExtractionLongInput() {
+        //the previous regular expression took several seconds (quadratic time) on such inputs
+        String noAt = "a".repeat(1_000_000);
+        String lateAt = noAt+" john@doe.com";
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            assertNull(OutlookMessage.extractEmail(noAt));
+            assertEquals("john@doe.com", OutlookMessage.extractEmail(lateAt));
+        });
+    }
+
+    @Test
+    public void testEmailExtractionSameAsPattern() {
+        //compares with the regular expression that was used previously
+        Pattern pattern = Pattern.compile("[^\\s<>,/]+@[^\\s<>,/]+");
+        char[] alphabet = {'a', 'b', '.', '@', '@', ' ', '\t', '\n', '\r', '<', '>', ',', '/', '+', '-'};
+        Random random = new Random(42);
+        for(int i=0 ; i<100_000 ; ++i) {
+            char[] chars = new char[random.nextInt(16)];
+            for(int j=0 ; j<chars.length ; ++j) { chars[j] = alphabet[random.nextInt(alphabet.length)]; }
+            String str = new String(chars);
+
+            String expected = null;
+            if(!str.trim().isEmpty()) {
+                Matcher matcher = pattern.matcher(str);
+                expected = matcher.find() ? matcher.group() : null;
+            }
+            assertEquals(expected, OutlookMessage.extractEmail(str), "input: '"+str+"'");
+        }
     }
 }

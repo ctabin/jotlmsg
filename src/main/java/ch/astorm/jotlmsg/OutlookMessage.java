@@ -74,7 +74,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.poi.hsmf.MAPIMessage;
 import org.apache.poi.hsmf.datatypes.AttachmentChunks;
@@ -572,14 +571,13 @@ public class OutlookMessage {
         return value!=null ? LINE_BREAKS.matcher(value).replaceAll(" ") : null;
     }
 
-    private static final Pattern MIXED_MAIL = Pattern.compile("[^\\s<>,/]+@[^\\s<>,/]+");
-
     /**
      * Extracts the mail from a mixed mail string, for instance "John Doe &lt;john.doe@hotmail.com&gt;".
      * <p>This method uses a simple pattern to get the first string which looks like an email,
      * eg there is an @ with at least one char on each side. Spaces are considered as separators.</p>
      * <p>If there are multiple mails in {@code mixedMailStr}, only the first one will be returned.</p>
      * <p>This method does not check at all if the returned mail is valid.</p>
+     * <p>The input is scanned once (linear time), so it is safe to use on untrusted data.</p>
      *
      * @param mixedMailStr A string that contains (potentially) an email address.
      * @return The first string looking like an email or null.
@@ -589,8 +587,30 @@ public class OutlookMessage {
             return null;
         }
 
-        Matcher matcher = MIXED_MAIL.matcher(mixedMailStr);
-        return matcher.find() ? matcher.group() : null;
+        //finds the first token (delimited by whitespaces, '<', '>', ',' or '/') that contains
+        //an '@' with at least one char on each side
+        int length = mixedMailStr.length();
+        int start = 0;
+        while(start<length) {
+            while(start<length && isMailSeparator(mixedMailStr.charAt(start))) { ++start; }
+
+            int end = start;
+            boolean hasAt = false;
+            while(end<length && !isMailSeparator(mixedMailStr.charAt(end))) {
+                if(mixedMailStr.charAt(end)=='@' && end>start && end+1<length && !isMailSeparator(mixedMailStr.charAt(end+1))) { hasAt = true; }
+                ++end;
+            }
+
+            if(hasAt) { return mixedMailStr.substring(start, end); }
+            start = end;
+        }
+        return null;
+    }
+
+    private static boolean isMailSeparator(char c) {
+        //same characters as the [\s<>,/] regular expression class
+        return c==' ' || c=='\t' || c=='\n' || c==0x0B || c=='\f' || c=='\r' ||
+               c=='<' || c=='>' || c==',' || c=='/';
     }
 
     /**
