@@ -3,6 +3,7 @@ package ch.astorm.jotlmsg.io;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -173,5 +174,30 @@ public class FlatEntryListStructureTest {
 
         FlatEntryListStructure<OneOffEntryIDStructure> fels = new FlatEntryListStructure<>(OneOffEntryIDStructure.class, unpadded);
         assertEquals("reply@test.com", fels.getFlatEntryStructures().get(0).getEmailAddress());
+    }
+
+    private static byte[] listWithEntrySize(int entrySize) {
+        return ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN).putInt(1).putInt(8).putInt(entrySize).putInt(0).array();
+    }
+
+    @Test
+    public void testEntrySizeExceedingData() {
+        //a 16 bytes list must not trigger an allocation of ~2 GB
+        assertThrows(IllegalArgumentException.class, () -> new FlatEntryStructure(ByteBuffer.wrap(listWithEntrySize(0x7FFFFFF0), 8, 8).order(ByteOrder.LITTLE_ENDIAN)));
+        assertThrows(IllegalArgumentException.class, () -> new FlatEntryStructure(ByteBuffer.wrap(listWithEntrySize(5), 8, 8).order(ByteOrder.LITTLE_ENDIAN)));
+        assertThrows(RuntimeException.class, () -> new FlatEntryListStructure<>(FlatEntryStructure.class, listWithEntrySize(0x7FFFFFF0)));
+    }
+
+    @Test
+    public void testNegativeEntrySize() {
+        //0xFFFFFFFB is an unsigned size, not -5
+        assertThrows(IllegalArgumentException.class, () -> new FlatEntryStructure(ByteBuffer.wrap(listWithEntrySize(-5), 8, 8).order(ByteOrder.LITTLE_ENDIAN)));
+    }
+
+    @Test
+    public void testEntrySizeMatchingData() {
+        FlatEntryStructure fes = new FlatEntryStructure(ByteBuffer.wrap(listWithEntrySize(4), 8, 8).order(ByteOrder.LITTLE_ENDIAN));
+        assertEquals(4, fes.getSize());
+        assertArrayEquals(new byte[4], fes.getEntryID());
     }
 }
