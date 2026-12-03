@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.UUID;
 import org.apache.commons.io.IOUtils;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -357,6 +358,29 @@ public class OutlookMessageMIMETest {
         OutlookMessage parsed = new OutlookMessage(new ByteArrayInputStream(msg.toByteArray()));
         assertNull(parsed.getAttachments().get(0).getMimeType());
         parsed.toMimeMessage().writeTo(new ByteArrayOutputStream());
+    }
+
+    @Test
+    public void lineBreaksInAttachmentHeaders_shouldNotInjectHeaders() throws Exception {
+        OutlookMessage message = new OutlookMessage();
+        message.setHtmlBody("<html><body><img src=\"cid:image\"></body></html>");
+        OutlookMessageAttachment inline = message.addAttachment("image.png\r\nX-Injected-1: yes", "image/png", new ByteArrayInputStream(new byte[] { 1, 2, 3 }));
+        inline.setContentId("<image>\r\nX-Injected-2: yes");
+        message.addAttachment("file.txt\r\nX-Injected-3: yes", "text/plain", new ByteArrayInputStream("content".getBytes(StandardCharsets.UTF_8)));
+
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        message.toMimeMessage().writeTo(baos);
+        String mime = baos.toString(StandardCharsets.US_ASCII);
+
+        assertFalse(mime.contains("\nX-Injected-1:"), mime);
+        assertFalse(mime.contains("\nX-Injected-2:"), mime);
+        assertFalse(mime.contains("\nX-Injected-3:"), mime);
+
+        MimeMessage parsed = new MimeMessage(null, new ByteArrayInputStream(baos.toByteArray()));
+        Multipart mixed = (Multipart)parsed.getContent();
+        BodyPart attachment = mixed.getBodyPart(1);
+        assertNull(attachment.getHeader("X-Injected-3"));
+        assertTrue(attachment.getFileName().startsWith("file.txt"));
     }
 
     private static class CheckableInputStream extends InputStream {

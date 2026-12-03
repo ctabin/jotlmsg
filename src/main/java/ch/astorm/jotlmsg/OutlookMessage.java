@@ -516,9 +516,9 @@ public class OutlookMessage {
 
                 MimeBodyPart part = new MimeBodyPart();
                 part.setDataHandler(new DataHandler(new ByteArrayDataSource(data, mimeTypeOrDefault(mimeType))));
-                part.setContentID(contentId);
+                part.setContentID(removeLineBreaks(contentId));
                 part.setHeader("Content-Disposition", "inline");
-                part.setFileName(name);
+                part.setFileName(removeLineBreaks(name));
                 relatedPart.addBodyPart(part);
             }
 
@@ -536,10 +536,10 @@ public class OutlookMessage {
             MimeBodyPart part = new MimeBodyPart();
             part.setDataHandler(new DataHandler(new ByteArrayDataSource(data, mimeTypeOrDefault(mimeType))));
             if (contentId != null) {
-                part.setContentID(contentId);
+                part.setContentID(removeLineBreaks(contentId));
                 part.setHeader("Content-Disposition", "inline");
             }
-            part.setFileName(name);
+            part.setFileName(removeLineBreaks(name));
             multipart.addBodyPart(part);
         }
         
@@ -554,6 +554,17 @@ public class OutlookMessage {
 
     private static String mimeTypeOrDefault(String mimeType) {
         return mimeType!=null && !mimeType.trim().isEmpty() ? mimeType : DEFAULT_ATTACHMENT_MIME_TYPE;
+    }
+
+    private static final Pattern LINE_BREAKS = Pattern.compile("[\\r\\n]+");
+
+    /**
+     * Replaces the CR and LF characters by a space. Those values are written as-is in
+     * the MIME headers (Content-ID, Content-Disposition), hence line breaks coming from
+     * an untrusted {@code .msg} file would allow to inject headers.
+     */
+    private static String removeLineBreaks(String value) {
+        return value!=null ? LINE_BREAKS.matcher(value).replaceAll(" ") : null;
     }
 
     private static final Pattern MIXED_MAIL = Pattern.compile("[^\\s<>,/]+@[^\\s<>,/]+");
